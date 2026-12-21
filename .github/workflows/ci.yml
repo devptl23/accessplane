@@ -1,0 +1,82 @@
+name: AccessPlane CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python-quality-and-tests:
+    name: Python Lint, Tests (90%+ Cov) & Demo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Lint with ruff
+        run: ruff check app tests scripts
+      - name: Run pytest with 90%+ coverage gate
+        run: pytest --cov=app --cov-report=term-missing --cov-fail-under=90
+      - name: Run end-to-end simulation & export SOC 2 CC6 evidence
+        run: python scripts/run_demo.py --export-dir reports/
+      - name: Upload SOC 2 CC6 sample artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: soc2-cc6-demo-evidence
+          path: reports/
+
+  terraform-validate:
+    name: Terraform Format & Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Check formatting
+        run: terraform fmt -check -recursive terraform/
+      - name: Validate IdP module
+        working-directory: terraform/idp
+        run: |
+          terraform init -backend=false
+          terraform validate
+      - name: Validate AWS OIDC module
+        working-directory: terraform/aws-oidc
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+  opa-policy-gate:
+    name: OPA / Rego Unit Tests & Fixture Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OPA and Conftest
+        run: |
+          curl -fsSL -o opa https://openpolicyagent.org/downloads/v1.1.0/opa_linux_amd64_static
+          chmod +x opa && sudo mv opa /usr/local/bin/opa
+          CONFTEST_VER="0.56.0"
+          curl -fsSL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VER}/conftest_${CONFTEST_VER}_Linux_x86_64.tar.gz" | tar -xz
+          sudo mv conftest /usr/local/bin/conftest
+          opa version
+          conftest --version
+      - name: Run native OPA unit tests
+        run: opa test policies/ --ignore '*.json' -v
+      - name: Verify good Terraform plan passes all 6 guardrails
+        run: conftest test policies/fixtures/good_plan.json --policy policies/iam_guardrails.rego
+      - name: Verify vulnerable Terraform plan is BLOCKED
+        run: |
+          if conftest test policies/fixtures/bad_plan_privesc.json --policy policies/iam_guardrails.rego; then
+            echo "ERROR: vulnerable plan unexpectedly passed OPA guardrails!"
+            exit 1
+          else
+            echo "SUCCESS: OPA blocked vulnerable plan fixture as expected."
+          fi

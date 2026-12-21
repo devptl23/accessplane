@@ -1,0 +1,38 @@
+name: IaC Policy Gate
+
+on:
+  pull_request:
+    paths:
+      - "terraform/**"
+      - "policies/**"
+      - ".github/workflows/iac-policy-gate.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  policy-as-code-gate:
+    name: Validate Terraform & Enforce OPA Guardrails
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Install OPA & Conftest
+        run: |
+          curl -fsSL -o opa https://openpolicyagent.org/downloads/v1.1.0/opa_linux_amd64_static
+          chmod +x opa && sudo mv opa /usr/local/bin/opa
+          CONFTEST_VER="0.56.0"
+          curl -fsSL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VER}/conftest_${CONFTEST_VER}_Linux_x86_64.tar.gz" | tar -xz
+          sudo mv conftest /usr/local/bin/conftest
+      - name: Check Terraform formatting & syntax
+        run: |
+          terraform fmt -check -recursive terraform/
+          for dir in terraform/idp terraform/aws-oidc; do
+            (cd "$dir" && terraform init -backend=false && terraform validate)
+          done
+      - name: Run OPA policy unit tests
+        run: opa test policies/ --ignore '*.json' -v
+      - name: Enforce guardrails on good fixture (baseline check)
+        run: conftest test policies/fixtures/good_plan.json --policy policies/iam_guardrails.rego

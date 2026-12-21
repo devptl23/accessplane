@@ -1,0 +1,45 @@
+name: Keyless AWS OIDC SOC 2 CC6 Audit
+
+on:
+  schedule:
+    - cron: "0 9 * * 1" # Weekly Mondays 09:00 UTC
+  workflow_dispatch:
+
+permissions:
+  id-token: write # Required for GitHub Actions OIDC JWT minting
+  contents: read
+
+jobs:
+  soc2-cc6-audit:
+    name: Generate SOC 2 CC6 Evidence Artifact
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # When vars.AWS_AUDITOR_ROLE_ARN is configured in GitHub Repo Settings,
+      # GitHub mints a short-lived OIDC JWT pinned strictly to refs/heads/main
+      # and exchanges it via sts:AssumeRoleWithWebIdentity (zero static AWS keys!).
+      - name: Assume AWS SOC 2 Auditor Role via Keyless OIDC
+        if: ${{ vars.AWS_AUDITOR_ROLE_ARN != '' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_AUDITOR_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ca-central-1' }}
+          role-session-name: accessplane-soc2-cc6-audit
+          role-duration-seconds: 3600
+
+      - name: Run SOC 2 CC6 Audit & Export JSON/Markdown Evidence
+        run: python scripts/run_demo.py --export-dir reports/
+
+      - name: Upload Immutable Workflow Evidence Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-soc2-cc6-evidence-${{ github.run_id }}
+          path: reports/
+          retention-days: 90

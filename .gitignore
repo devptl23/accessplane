@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.coverage
+htmlcov/
+*.db
+*.db-wal
+*.db-shm
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+.env
+reports/
+.ruff_cache/

@@ -1,0 +1,30 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "resource_changes": [
+    {
+      "address": "aws_iam_policy.soc2_audit_readonly",
+      "type": "aws_iam_policy",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "name": "AccessPlaneSOC2ReadOnlyAudit",
+          "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"ReadOnlyIdentityAndPosture\",\"Effect\":\"Allow\",\"Action\":[\"iam:GetAccountSummary\",\"iam:ListUsers\",\"iam:ListRoles\",\"iam:ListPolicies\",\"iam:ListAttachedRolePolicies\",\"iam:GenerateCredentialReport\",\"s3:GetBucketPublicAccessBlock\",\"s3:ListAllMyBuckets\",\"cloudtrail:DescribeTrails\"],\"Resource\":\"*\"}]}"
+        }
+      }
+    },
+    {
+      "address": "aws_iam_role.soc2_auditor",
+      "type": "aws_iam_role",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "name": "AccessPlaneSOC2AuditorRole",
+          "permissions_boundary": "arn:aws:iam::123456789012:policy/AccessPlaneAuditPermissionBoundary",
+          "max_session_duration": 3600,
+          "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"AllowGitHubActionsMainBranchOnly\",\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\",\"token.actions.githubusercontent.com:sub\":\"repo:devptl23/accessplane:ref:refs/heads/main\"}}}]}"
+        }
+      }
+    }
+  ]
+}
